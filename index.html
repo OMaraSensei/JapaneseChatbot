@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>会話 Odyssey: Adaptive Japanese Partner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #0d1117; color: #f0f6fc; }
+    .font-jp { font-family: 'Kiwi Maru', serif; }
+    .glass-panel { background: rgba(22, 27, 34, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 3px; }
+    .blur-listen { filter: blur(6px); user-select: none; transition: filter 0.25s ease; }
+    .blur-listen:hover, .blur-listen.revealed { filter: blur(0); user-select: auto; }
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.7); }
+      70% { box-shadow: 0 0 0 14px rgba(244, 63, 94, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
+    }
+    .mic-recording { animation: pulse-ring 1.4s infinite; }
+    body:not(.lifeline-on) .lifeline-only { display: none !important; }
+  </style>
+</head>
+<body class="h-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+
+  <!-- Header -->
+  <header class="glass-panel border-b border-slate-800 px-4 sm:px-6 py-3 shrink-0">
+    <div class="max-w-5xl mx-auto flex flex-wrap justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl font-bold font-jp text-amber-400 bg-amber-400/10 px-2.5 py-1 rounded-xl border border-amber-400/30">会話</span>
+        <div>
+          <h1 class="text-lg font-extrabold tracking-wide text-white leading-tight">会話 Odyssey</h1>
+          <p class="text-[11px] text-slate-400">Adaptive i+1 Japanese Conversation</p>
+        </div>
+      </div>
+
+      <!-- Mode Selector (Written / Hybrid / Verbal) -->
+      <div class="flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+        <button onclick="setInputMode('written')" id="mode-written" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+          ⌨️ Written
+        </button>
+        <button onclick="setInputMode('hybrid')" id="mode-hybrid" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold transition">
+          🎙️+⌨️ Hybrid
+        </button>
+        <button onclick="setInputMode('verbal')" id="mode-verbal" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+          🗣️ Verbal
+        </button>
+      </div>
+    </div>
+
+    <!-- Level, Scenario, Speed & English Lifeline Bar -->
+    <div class="max-w-5xl mx-auto mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center gap-2 text-xs">
+      <select id="level-select" onchange="restartChat()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-semibold focus:border-amber-400 focus:outline-none">
+        <option value="1">Japanese 1 (Novice)</option>
+        <option value="2">Japanese 2 (Novice High)</option>
+        <option value="3">Japanese 3 (Int. Low)</option>
+        <option value="4">Japanese 4 (Int. Mid)</option>
+        <option value="AP">AP Japanese</option>
+      </select>
+
+      <select id="scenario-select" onchange="restartChat()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-semibold focus:border-amber-400 focus:outline-none">
+        <option value="free">💬 Free Talk (自由会話)</option>
+        <option value="cafe">☕ Tokyo Café (レストラン)</option>
+        <option value="homestay">🏠 Homestay (ホームステイ)</option>
+        <option value="school">🏫 School & Clubs (学校生活)</option>
+        <option value="ap_sim">🎯 AP Simulated Conversation</option>
+      </select>
+
+      <select id="speed-select" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-300 focus:border-amber-400 focus:outline-none" title="Voice Playback Speed">
+        <option value="0.75">🐢 0.75x Speed</option>
+        <option value="0.9" selected>🔊 0.9x Speed</option>
+        <option value="1.05">⚡ 1.05x Native</option>
+      </select>
+
+      <!-- English Lifeline Toggle -->
+      <button id="lifeline-toggle" onclick="toggleLifeline()" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white font-semibold transition flex items-center gap-1.5" title="Toggle English help when stuck">
+        <span id="lifeline-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        <span>🆘 English Lifeline: <strong id="lifeline-label">OFF</strong></span>
+      </button>
+
+      <button onclick="restartChat()" class="ml-auto px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-semibold transition">
+        🔄 New Chat
+      </button>
+    </div>
+  </header>
+
+  <!-- Chat Transcript Area -->
+  <main id="chat-container" class="flex-1 overflow-y-auto custom-scrollbar px-4 py-6">
+    <div id="chat-messages" class="max-w-3xl mx-auto space-y-4"></div>
+  </main>
+
+  <!-- Scaffolding Hint Bar -->
+  <div id="hint-bar" class="hidden px-4 py-2 bg-slate-900/95 border-t border-slate-800 shrink-0">
+    <div class="max-w-3xl mx-auto flex flex-wrap items-center gap-2 text-xs">
+      <span class="text-teal-400 font-bold uppercase tracking-wider">💡 Reply Starters:</span>
+      <div id="hint-chips" class="flex flex-wrap gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Input Footer -->
+  <footer class="glass-panel border-t border-slate-800 px-4 py-3 shrink-0">
+    <div class="max-w-3xl mx-auto space-y-2">
+      <!-- Quick Scaffolding Actions -->
+      <div class="flex justify-between items-center text-xs">
+        <div class="flex gap-2">
+          <button onclick="requestSimplify()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition">
+            📉 Simplify (i-1)
+          </button>
+          <button onclick="toggleHints()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-teal-300 border border-slate-700 transition">
+            💡 Japanese Hints
+          </button>
+        </div>
+        <span id="status-indicator" class="text-slate-400 text-[11px]">🇯🇵 Japanese-Only Mode</span>
+      </div>
+
+      <!-- Mic Warning Banner -->
+      <div id="mic-warning" class="hidden p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+        Microphone access was denied. Click the lock/tune icon next to the browser address bar, set Microphone to <strong>Allow</strong>, and reload the page.
+      </div>
+
+      <!-- Written + Verbal Input Row -->
+      <div class="flex items-center gap-2">
+        <button id="mic-btn" onclick="toggleMic()" class="shrink-0 w-12 h-12 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold text-xl flex items-center justify-center shadow-lg transition" title="Tap to speak Japanese">
+          🎙️
+        </button>
+
+        <input id="text-input" type="text" placeholder="Speak with 🎙️ or type in Japanese (日本語のみで入力)..."
+          onkeydown="if(event.key==='Enter') sendUserMessage()"
+          class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm font-jp text-white focus:outline-none focus:border-amber-400 transition" />
+
+        <button id="send-btn" onclick="sendUserMessage()" class="shrink-0 px-5 h-12 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow-lg transition">
+          Send ➔
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // ONLY EDIT THIS ONE LINE: Paste your Google Apps Script /exec URL below
+    // =========================================================================
+    const GAS_API_URL = "PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE";
+    // =========================================================================
+
+    let inputMode = 'hybrid';
+    let lifelineEnabled = false;
+    let chatHistory = [];
+    let latestSuggestions = [];
+    let isBusy = false;
+    let isRecording = false;
+    let recognition = null;
+    let jaVoice = null;
+
+    // Load Japanese TTS Voice
+    function loadVoices() {
+      const voices = window.speechSynthesis.getVoices();
+      jaVoice = voices.find(v => v.lang === 'ja-JP' && v.name.includes('Google')) ||
+                voices.find(v => v.lang.startsWith('ja'));
+    }
+    if ('speechSynthesis' in window) {
+      loadVoices();
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    // Setup Web Speech Recognition (Japanese)
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.lang = 'ja-JP';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      recognition.onstart = () => {
+        isRecording = true;
+        document.getElementById('mic-warning').classList.add('hidden');
+        document.getElementById('mic-btn').classList.add('mic-recording', 'bg-rose-600');
+        setStatus('🎙️ Listening in Japanese...');
+      };
+
+      recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        document.getElementById('text-input').value = transcript;
+
+        if (event.results[event.results.length - 1].isFinal && inputMode === 'verbal') {
+          recognition.stop();
+          setTimeout(() => sendUserMessage(), 350);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        stopMicUI();
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          document.getElementById('mic-warning').classList.remove('hidden');
+          setStatus('Microphone permission needed.');
+        } else {
+          setStatus('Mic error: ' + event.error);
+        }
+      };
+
+      recognition.onend = () => stopMicUI();
+    }
+
+    function stopMicUI() {
+      isRecording = false;
+      document.getElementById('mic-btn').classList.remove('mic-recording', 'bg-rose-600');
+      if (!isBusy) setStatus(lifelineEnabled ? '🆘 English Lifeline Active' : '🇯🇵 Japanese-Only Mode');
+    }
+
+    function toggleMic() {
+      if (!recognition) {
+        alert('Voice recognition requires Chrome, Edge, or Safari.');
+        return;
+      }
+      if (isRecording) {
+        recognition.stop();
+      } else {
+        window.speechSynthesis.cancel();
+        try {
+          recognition.start();
+        } catch (e) {
+          document.getElementById('mic-warning').classList.remove('hidden');
+        }
+      }
+    }
+
+    function speakJapanese(text) {
+      if (!('speechSynthesis' in window) || !text) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'ja-JP';
+      if (jaVoice) utter.voice = jaVoice;
+      utter.rate = parseFloat(document.getElementById('speed-select').value);
+      window.speechSynthesis.speak(utter);
+    }
+
+    function toggleLifeline() {
+      lifelineEnabled = !lifelineEnabled;
+      document.body.classList.toggle('lifeline-on', lifelineEnabled);
+
+      const btn = document.getElementById('lifeline-toggle');
+      const dot = document.getElementById('lifeline-dot');
+      const label = document.getElementById('lifeline-label');
+
+      if (lifelineEnabled) {
+        btn.className = 'px-3 py-1.5 rounded-lg bg-teal-500/15 border border-teal-400/50 text-teal-300 font-semibold transition flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-teal-400';
+        label.textContent = 'ON';
+        setStatus('🆘 English Lifeline Active');
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white font-semibold transition flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        label.textContent = 'OFF';
+        setStatus('🇯🇵 Japanese-Only Mode');
+      }
+      updateInputPlaceholder();
+    }
+
+    function updateInputPlaceholder() {
+      const textInput = document.getElementById('text-input');
+      if (lifelineEnabled) {
+        textInput.placeholder = inputMode === 'verbal'
+          ? 'Speak Japanese—or type in English for a lifeline...'
+          : 'Type in Japanese—or ask in English for a lifeline...';
+      } else {
+        if (inputMode === 'verbal') {
+          textInput.placeholder = 'Tap 🎙️ and speak Japanese (auto-sends)...';
+        } else if (inputMode === 'hybrid') {
+          textInput.placeholder = 'Speak with 🎙️ or type in Japanese (日本語のみで入力)...';
+        } else {
+          textInput.placeholder = 'Type in Japanese only (日本語のみで入力)...';
+        }
+      }
+    }
+
+    function setInputMode(mode) {
+      inputMode = mode;
+      ['written', 'hybrid', 'verbal'].forEach(m => {
+        const btn = document.getElementById(`mode-${m}`);
+        btn.className = (m === mode)
+          ? 'px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold transition'
+          : 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition';
+      });
+
+      const micBtn = document.getElementById('mic-btn');
+      if (mode === 'written') {
+        micBtn.classList.add('hidden');
+      } else {
+        micBtn.classList.remove('hidden');
+      }
+      updateInputPlaceholder();
+    }
+
+    function setStatus(msg) {
+      document.getElementById('status-indicator').textContent = msg;
+    }
+
+    function toggleHints() {
+      document.getElementById('hint-bar').classList.toggle('hidden');
+    }
+
+    function renderHints(suggestions) {
+      latestSuggestions = suggestions || [];
+      const chips = document.getElementById('hint-chips');
+      chips.innerHTML = '';
+      latestSuggestions.forEach(s => {
+        const btn = document.createElement('button');
+        btn.className = 'px-2.5 py-1 rounded-lg bg-teal-500/10 border border-teal-500/30 text-teal-200 font-jp hover:bg-teal-500/20 transition';
+        btn.textContent = s;
+        btn.onclick = () => {
+          document.getElementById('text-input').value = s;
+          document.getElementById('text-input').focus();
+        };
+        chips.appendChild(btn);
+      });
+    }
+
+    function appendUserBubble(text) {
+      const container = document.getElementById('chat-messages');
+      const div = document.createElement('div');
+      div.className = 'flex justify-end';
+      div.innerHTML = `
+        <div class="max-w-[82%] bg-amber-500 text-slate-950 rounded-2xl rounded-tr-sm px-4 py-3 shadow-lg font-jp font-medium text-base">
+          ${escapeHtml(text)}
+        </div>`;
+      container.appendChild(div);
+      scrollToBottom();
+    }
+
+    function appendBotBubble(data) {
+      const container = document.getElementById('chat-messages');
+      const id = 'msg-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const blurClass = inputMode === 'verbal' ? 'blur-listen cursor-pointer' : '';
+
+      const lifelineTipHtml = data.lifeline_tip ? `
+        <div class="lifeline-only mb-2.5 p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/30 text-teal-200 text-xs">
+          <span class="font-bold text-teal-400">🆘 English Lifeline:</span> ${escapeHtml(data.lifeline_tip)}
+        </div>` : '';
+
+      const plusOneHtml = (data.plus_one && data.plus_one.word) ? `
+        <div class="mt-2.5 pt-2 border-t border-slate-700/80 flex flex-wrap items-center gap-2 text-xs">
+          <span class="px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 font-bold border border-amber-400/30">+1 Stretch</span>
+          <span class="font-jp font-bold text-white">${escapeHtml(data.plus_one.word)}</span>
+          <span class="text-slate-400">(${escapeHtml(data.plus_one.reading || '')})</span>
+          <span class="lifeline-only text-emerald-400">— ${escapeHtml(data.plus_one.meaning || '')}</span>
+        </div>` : '';
+
+      const div = document.createElement('div');
+      div.className = 'flex justify-start';
+      div.innerHTML = `
+        <div class="max-w-[88%] glass-panel rounded-2xl rounded-tl-sm px-4 py-3.5 shadow-xl border border-slate-700/80">
+          ${lifelineTipHtml}
+          <div class="flex items-start justify-between gap-3">
+            <p id="${id}-jp" class="font-jp text-lg text-slate-100 leading-relaxed ${blurClass}">
+              ${escapeHtml(data.japanese)}
+            </p>
+            <button id="${id}-audio" class="shrink-0 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-sm" title="Replay Audio">
+              🔊
+            </button>
+          </div>
+          ${inputMode === 'verbal' ? `<button id="${id}-reveal" class="mt-1 text-[11px] text-amber-400 hover:underline">👁️ Reveal / Hide Text</button>` : ''}
+          ${data.english_hint ? `
+            <div class="lifeline-only mt-2">
+              <button id="${id}-en-btn" class="text-[11px] text-slate-400 hover:text-slate-200 underline">
+                Toggle English Meaning
+              </button>
+              <p id="${id}-en" class="hidden text-xs text-slate-400 italic mt-1">${escapeHtml(data.english_hint)}</p>
+            </div>` : ''}
+          ${plusOneHtml}
+        </div>`;
+
+      container.appendChild(div);
+
+      const jpEl = document.getElementById(`${id}-jp`);
+      jpEl.addEventListener('click', () => jpEl.classList.toggle('revealed'));
+      document.getElementById(`${id}-audio`).addEventListener('click', () => speakJapanese(data.japanese));
+
+      const revealBtn = document.getElementById(`${id}-reveal`);
+      if (revealBtn) revealBtn.addEventListener('click', () => jpEl.classList.toggle('revealed'));
+
+      const enBtn = document.getElementById(`${id}-en-btn`);
+      if (enBtn) {
+        enBtn.addEventListener('click', () => {
+          document.getElementById(`${id}-en`).classList.toggle('hidden');
+        });
+      }
+
+      scrollToBottom();
+
+      if (inputMode === 'verbal' || inputMode === 'hybrid') {
+        speakJapanese(data.japanese);
+      }
+      renderHints(data.suggested_replies);
+    }
+
+    function sendUserMessage() {
+      if (isBusy) return;
+      const input = document.getElementById('text-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      input.value = '';
+      document.getElementById('hint-bar').classList.add('hidden');
+      appendUserBubble(text);
+      chatHistory.push({ role: 'user', text: text });
+      callBackend('reply');
+    }
+
+    function requestSimplify() {
+      if (isBusy || chatHistory.length === 0) return;
+      callBackend('simplify');
+    }
+
+    function restartChat() {
+      window.speechSynthesis.cancel();
+      chatHistory = [];
+      document.getElementById('chat-messages').innerHTML = '';
+      document.getElementById('hint-bar').classList.add('hidden');
+      callBackend('start');
+    }
+
+    async function callBackend(action) {
+      if (!GAS_API_URL || GAS_API_URL.includes("PASTE_YOUR_APPS_SCRIPT")) {
+        appendBotBubble({
+          japanese: 'GAS_API_URL が設定されていません。',
+          english_hint: 'Replace PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE in index.html with your Apps Script /exec URL.'
+        });
+        return;
+      }
+
+      isBusy = true;
+      setStatus('💭 Sensei is thinking...');
+      const level = document.getElementById('level-select').value;
+      const scenario = document.getElementById('scenario-select').value;
+
+      try {
+        const response = await fetch(GAS_API_URL, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            history: chatHistory,
+            level: level,
+            scenario: scenario,
+            action: action,
+            lifelineOn: lifelineEnabled
+          })
+        });
+        const json = await response.json();
+        if (!json.ok) throw new Error(json.error || 'Server error');
+
+        isBusy = false;
+        setStatus(lifelineEnabled ? '🆘 English Lifeline Active' : '🇯🇵 Japanese-Only Mode');
+        chatHistory.push({ role: 'model', text: json.data.japanese });
+        appendBotBubble(json.data);
+      } catch (err) {
+        isBusy = false;
+        if (action === 'reply' && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].role === 'user') {
+          chatHistory.pop();
+        }
+        setStatus('Error');
+        appendBotBubble({
+          japanese: 'すみません、エラーが発生しました。もう一度送ってください。',
+          english_hint: err.message
+        });
+      }
+    }
+
+    function scrollToBottom() {
+      const c = document.getElementById('chat-container');
+      c.scrollTop = c.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    updateInputPlaceholder();
+    restartChat();
+  </script>
+</body>
+</html>
